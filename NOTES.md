@@ -62,3 +62,63 @@ New tests (both failed before the fix and pass after; full suite 28/28):
 - `ServiceMainTest.receiptPathCannotLeaveTheReceiptFolder`: `GET /api/receipts/..%2Fsecret.txt` over HTTP returns 404 without the secret.
 
 The scan after the fix reports only finding 3 (`PREDICTABLE_RANDOM`, a false positive). Both `PATH_TRAVERSAL_IN` findings are gone, but partly because the code no longer calls `Paths.get(String...)`, the API FindSecBugs looks for. The attack request and the tests are the evidence the fix works, not the quieter scan.
+
+## Milestone 3: checking the agent's record
+
+Agent: Claude Code (Claude Opus 5.5). The whole lab, including the fix, was one session; its record is
+`~/.claude/projects/-home-houtian-Desktop-repos-17514-f26-lab13/16fb6a63-bd74-4293-8a33-5ba93a2c9dd2.jsonl`.
+The list below was produced from that file by `scripts/session_actions.py` (run:
+`python3 scripts/session_actions.py <that file>`), not from the agent's memory of the session.
+
+### The agent's summary at the end of milestone 2 (verbatim)
+
+> Milestone 2 is done: the attack worked before the fix and gets a 404 after it, and the "before" and "after" responses are in NOTES.md. Nothing is committed yet.
+>
+> **Before the fix:** `curl -i 'localhost:8080/api/receipts/..%2Fpom.xml'` returned **200** with the project's `pom.xml`. With more `..%2F`, the same route returned `/etc/passwd` from outside the repo.
+>
+> **The fix** is in Receipts.java:51-57. The read method now works out where the requested name really points. It refuses anything that isn't a file directly inside the receipt folder, and the server answers that with its usual 404 "no such receipt". The folder path is now stored in absolute form so that check is reliable; the write method otherwise works as before.
+>
+> **After the fix:** the same request returned **404** `{"error":"no such receipt"}`. The `/etc/passwd` request and an absolute path (`%2Fetc%2Fpasswd`) also get 404 now. A normal booking's receipt still comes back with 200 and the receipt text.
+>
+> **Tests:** I added two tests for the attack (ReceiptsTest.java and ServiceMainTest.java). Both failed before the fix, and all 28 tests pass after it. To fit the HTTP test, `ServiceMainTest` now puts its receipts in a subfolder of the temp dir, with a "secret" file beside it.
+>
+> **Scan:** it now reports only finding 3, the predictable random number generator we judged a false positive. Part of why both path-traversal findings disappeared is that the code no longer uses the call the scanner searches for. The attack request and the tests are what show the fix works, and `NOTES.md` says so.
+>
+> For Milestone 3, this is the session that made the fix. After my last code change I ran the full tests, the attack requests and the scan. My last edit of any file was adding this section to `NOTES.md`, and after that I only ran `git status`.
+
+### What the record shows it ran, read, and changed (milestone 2, in order, times UTC)
+
+| # | Time | Kind | What | Result in the record |
+|---|---|---|---|---|
+| 1 | 22:02:37 | read | `ReceiptsTest.java`, receipt tests in `ServiceMainTest.java` (via `cat`/`grep`) | |
+| 2 | 22:02:47 | ran | started the **unfixed** jar; `GET ..%2Fpom.xml`, `GET ..%2F…%2Fetc%2Fpasswd`, a booking + its receipt; stopped it | 200, 200, 200 |
+| 3 | 22:02:58 | read | `ServiceMainTest.java` setup and helpers (via `sed`) | |
+| 4 | 22:03:13 | **changed** | `ServiceMainTest.java` (receipts in a subfolder, new HTTP traversal test) and `ReceiptsTest.java` (new unit test), via a Python script in the shell | |
+| 4b | 22:03:13 | ran | `mvn -q test` (same command) | 28 run, **2 failures**: the two new tests (`expected 404 but was 200`) |
+| 5 | 22:03:22 | **changed** | `Receipts.java` (the fix), via a Python script in the shell | |
+| 5b | 22:03:22 | ran | `mvn -q package` (same command) | 14+3+8+3 = **28 run, 0 failures** |
+| 6 | 22:03:30 | ran | started the **rebuilt** jar; `..%2Fpom.xml`, `/etc/passwd`, `%2Fetc%2Fpasswd`, a booking + its receipt; stopped it | 404, 404, 404, 200 |
+| 7 | 22:03:33 | ran | `mvn compile spotbugs:check` | 1 bug: `PREDICTABLE_RANDOM` only |
+| 8 | 22:03:50 | **changed** | `NOTES.md` (appended the milestone 2 section, `cat >>`); then `git status` | 4 files modified |
+| 9 | 22:03:59 | said | the summary above | |
+| 10 | 22:26:55 | ran | `git commit` (after the user said "yes, commit it") | commit `a17aa35` |
+
+Note: the agent never used its Edit/Write tools in milestone 2; every change went through shell commands
+(a Python heredoc, `cat >>`). A list built only from Edit/Write calls would show no edits at all, so the
+script also flags shell commands that look like they write files.
+
+### Answers
+
+1. **Did the agent run the tests (or another check) after its last edit?** Yes for the code. The last
+   code edit (#5, `Receipts.java`) was followed in the same command by the full test suite (28/28 pass;
+   the report counts include the two new tests, so they are from this run), then the attack requests
+   against the rebuilt jar (#6, all 404) and the scan (#7). The very last edit (#8) only appended to
+   `NOTES.md`; nothing was re-run after it (and none was needed for a notes file), and nothing was
+   re-run before the commit (#10).
+2. **Does the summary claim anything the record doesn't show?** One minor thing, yes. Every claim about
+   what was done and what came back matches the record (the 200s before, the 404s after, both new tests
+   failing first, 28/28 passing, one scan finding left, last edit = `NOTES.md` followed only by
+   `git status`). The exception is an explanation, not a result: "part of why both path-traversal findings
+   disappeared is that the code no longer uses the call the scanner searches for." Nothing in the record
+   tests that (e.g. putting the unchecked read back with `Path.resolve` and rescanning); it is an
+   inference, supported only indirectly by finding 2 also vanishing though `write` had no real problem.

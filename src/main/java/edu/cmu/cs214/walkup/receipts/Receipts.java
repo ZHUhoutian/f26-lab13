@@ -3,8 +3,8 @@ package edu.cmu.cs214.walkup.receipts;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 
 /**
  * Receipt files for the kiosk printers. After a booking the service writes a
@@ -20,12 +20,13 @@ public final class Receipts {
     /** Environment variable naming the receipt directory. */
     public static final String DIR_VARIABLE = "RECEIPT_DIR";
 
-    private final String dir;
+    /** The receipt directory as an absolute, normalized path. */
+    private final Path dir;
 
     /** Receipts kept in {@code dir}, which is created if it does not exist. */
     public Receipts(String dir) throws IOException {
-        this.dir = dir;
-        Files.createDirectories(Path.of(dir));
+        this.dir = Path.of(dir).toAbsolutePath().normalize();
+        Files.createDirectories(this.dir);
     }
 
     /** Receipts kept in {@code RECEIPT_DIR}, or in {@code receipts} if unset. */
@@ -37,12 +38,21 @@ public final class Receipts {
     /** Writes the receipt for one request and returns its file name. */
     public String write(String requestId, String text) throws IOException {
         String fileName = requestId + ".txt";
-        Files.writeString(Paths.get(dir, fileName), text, StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve(fileName), text, StandardCharsets.UTF_8);
         return fileName;
     }
 
-    /** Reads the receipt file the printer asks for. */
+    /**
+     * Reads the receipt file the printer asks for. {@code fileName} comes from
+     * the request URL, so it must name a file directly inside the receipt
+     * directory: anything that resolves elsewhere ({@code ../}, an absolute
+     * path, a subfolder) is reported as missing.
+     */
     public byte[] read(String fileName) throws IOException {
-        return Files.readAllBytes(Paths.get(dir, fileName));
+        Path file = dir.resolve(fileName).normalize();
+        if (!dir.equals(file.getParent())) {
+            throw new NoSuchFileException(fileName);
+        }
+        return Files.readAllBytes(file);
     }
 }

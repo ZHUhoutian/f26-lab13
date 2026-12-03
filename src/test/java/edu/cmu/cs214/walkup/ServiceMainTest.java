@@ -17,6 +17,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,8 +26,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ServiceMainTest {
 
+    /** Holds the receipt folder and, beside it, a file the service must not serve. */
     @TempDir
-    Path receiptDir;
+    Path workDir;
 
     private HttpServer server;
     private HttpClient client;
@@ -35,7 +37,8 @@ class ServiceMainTest {
     void startOnEphemeralPort() throws IOException {
         WalkupService service = new WalkupService(
                 InMemoryWalkupStore.withLobbyRooms(), new PlatformClient(null));
-        server = ServiceMain.start(0, service, new Receipts(receiptDir.toString()));
+        server = ServiceMain.start(
+                0, service, new Receipts(workDir.resolve("receipts").toString()));
         client = HttpClient.newHttpClient();
     }
 
@@ -107,6 +110,16 @@ class ServiceMainTest {
     @Test
     void unknownReceiptIsNotFound() throws Exception {
         assertEquals(404, get("/api/receipts/wr-00000000.txt").statusCode());
+    }
+
+    @Test
+    void receiptPathCannotLeaveTheReceiptFolder() throws Exception {
+        Files.writeString(workDir.resolve("secret.txt"), "top secret");
+
+        HttpResponse<String> response = get("/api/receipts/..%2Fsecret.txt");
+
+        assertEquals(404, response.statusCode());
+        assertFalse(response.body().contains("top secret"), response.body());
     }
 
     @Test
